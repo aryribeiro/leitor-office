@@ -576,34 +576,26 @@ def documento_em_pdf(file_bytes: bytes, filename: str) -> bytes | None:
         return _pdf_bytes_sem_paginas_vazias(pdf_path)
 
 
-# "Ajustar" cabe na largura (ótimo p/ leitura). Ampliar deixa a página maior que
-# a área — e aí o próprio visualizador oferece SCROLL horizontal (essencial para
-# planilha em paisagem, onde parte fica fora da tela).
-ZOOM_LEVELS = {
-    "Ajustar": "auto",
-    "100%": 1.0,
-    "125%": 1.25,
-    "150%": 1.5,
-    "200%": 2.0,
-    "300%": 3.0,
-}
-
-
 def render_pdf(pdf_bytes: bytes):
-    """Mostra o PDF DIRETO no navegador (PDF.js), com controle de zoom. Ao
-    ampliar, o visualizador rola na horizontal para alcançar toda a planilha."""
+    """Mostra o PDF no navegador (PDF.js) no TAMANHO NATURAL (em pixels), não
+    encolhido à largura. Assim, quando a página é mais larga que a área — caso
+    da planilha em paisagem — o visualizador oferece SCROLL horizontal (o
+    `streamlit-pdf-viewer` rola na horizontal quando o `width` em px passa da
+    tela; com "100%" ele sempre encolhe e nunca rola). O zoom nativo do próprio
+    visualizador (Ajustar, +/−, presets) continua disponível."""
+    import fitz  # PyMuPDF
     from streamlit_pdf_viewer import pdf_viewer
 
-    escolha = st.radio(
-        "Zoom",
-        options=list(ZOOM_LEVELS.keys()),
-        index=0,
-        horizontal=True,
-        label_visibility="collapsed",
-    )
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        largura_pt = max((page.rect.width for page in doc), default=595.0)
+    finally:
+        doc.close()
+    largura_px = int(largura_pt * 2)  # ~144 DPI: tamanho legível
+
     pdf_viewer(
         input=pdf_bytes,
-        zoom_level=ZOOM_LEVELS[escolha],
+        width=largura_px,
         render_text=True,
         resolution_boost=2,
         key="visualizador",
