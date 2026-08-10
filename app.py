@@ -576,12 +576,56 @@ def documento_em_pdf(file_bytes: bytes, filename: str) -> bytes | None:
         return _pdf_bytes_sem_paginas_vazias(pdf_path)
 
 
+# Visualizador próprio (HTML/JS): páginas como imagem num contêiner com
+# `overflow:auto` (scroll horizontal E vertical GARANTIDOS por CSS) + um zoom
+# FLUTUANTE que eu controlo (−, %, +, Ajustar à largura, e Ctrl+roda). Não
+# depende do componente de PDF, que não rolava na horizontal no iframe embutido.
+_VIEWER_HEAD = """<style>
+html,body{margin:0;height:100%;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+#wrap{height:100%;overflow:auto;background:#f4f4f4;padding:12px;box-sizing:border-box}
+#pages{visibility:hidden}
+#pages img{display:block;margin:0 auto 14px auto;max-width:none;box-shadow:0 1px 8px rgba(0,0,0,.2)}
+#zoom{position:fixed;top:10px;right:16px;display:flex;gap:2px;align-items:center;
+background:rgba(32,32,36,.92);color:#fff;border-radius:22px;padding:5px 8px;
+font-size:13px;z-index:20;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+#zoom button{background:none;border:0;color:#fff;font-size:17px;line-height:1;cursor:pointer;
+padding:3px 9px;border-radius:8px}
+#zoom button:hover{background:rgba(255,255,255,.18)}
+#pct{min-width:46px;text-align:center;font-variant-numeric:tabular-nums}
+</style>"""
+
+_VIEWER_ZOOM = """<div id="zoom">
+<button id="zout" title="Reduzir">&minus;</button>
+<span id="pct">100%</span>
+<button id="zin" title="Ampliar">+</button>
+<button id="zfit" title="Ajustar a largura">&#8596;</button>
+</div>"""
+
+_VIEWER_JS = """<script>
+(function(){
+var wrap=document.getElementById('wrap');
+var pages=document.getElementById('pages');
+var pct=document.getElementById('pct');
+var imgs=[].slice.call(pages.querySelectorAll('img'));
+var baseW=1, scale=1;
+function apply(){var w=Math.round(baseW*scale);imgs.forEach(function(i){i.style.width=w+'px';});pct.textContent=Math.round(scale*100)+'%';}
+function fit(){var avail=wrap.clientWidth-28;scale=Math.min(1,avail/baseW);if(!isFinite(scale)||scale<=0){scale=1;}apply();}
+function ready(){baseW=Math.max.apply(null,imgs.map(function(i){return i.naturalWidth||0;}).concat([1]));pages.style.visibility='visible';fit();}
+document.getElementById('zin').onclick=function(){scale=Math.min(6,scale*1.25);apply();};
+document.getElementById('zout').onclick=function(){scale=Math.max(0.15,scale/1.25);apply();};
+document.getElementById('zfit').onclick=fit;
+wrap.addEventListener('wheel',function(e){if(e.ctrlKey){e.preventDefault();scale=Math.max(0.15,Math.min(6,scale*(e.deltaY<0?1.1:0.9)));apply();}},{passive:false});
+var pend=imgs.filter(function(i){return !i.complete;}).length;
+if(pend===0){ready();}else{imgs.forEach(function(i){var done=function(){pend--;if(pend===0){ready();}};i.addEventListener('load',done);i.addEventListener('error',done);});}
+})();
+</script>"""
+
+
 def render_pdf(pdf_bytes: bytes):
-    """Renderiza cada página como imagem (as fontes do servidor estão corretas,
-    então sai fiel) e as coloca num contêiner com `overflow:auto`. O scroll
-    horizontal e vertical é GARANTIDO por CSS puro — não depende do componente
-    de PDF, que não rolava na horizontal dentro do iframe embutido. Para
-    planilha em paisagem, dá para rolar até a última coluna."""
+    """Visualizador próprio: páginas como imagem (fontes do servidor já corretas
+    → fiel) num contêiner com scroll horizontal e vertical + zoom flutuante que
+    eu controlo. Para planilha em paisagem, dá para ampliar e rolar até a última
+    coluna."""
     import base64
     import fitz  # PyMuPDF
     from streamlit.components.v1 import html as components_html
@@ -590,23 +634,19 @@ def render_pdf(pdf_bytes: bytes):
     try:
         imagens = []
         for page in doc:
-            pix = page.get_pixmap(dpi=140)  # legível; imagem no tamanho natural
+            pix = page.get_pixmap(dpi=140)  # nítido; tamanho natural
             b64 = base64.b64encode(pix.tobytes("png")).decode("ascii")
-            imagens.append(
-                '<img alt="" src="data:image/png;base64,' + b64 + '" '
-                'style="display:block;margin:0 auto 14px auto;'
-                'box-shadow:0 1px 8px rgba(0,0,0,0.2);"/>'
-            )
+            imagens.append('<img src="data:image/png;base64,' + b64 + '"/>')
     finally:
         doc.close()
 
-    # `max-width:none` nas imagens: elas ficam no tamanho real; quando a página
-    # é mais larga que a área, o `overflow:auto` do contêiner rola na horizontal.
     pagina = (
-        "<style>html,body{margin:0;height:100%}"
-        "img{max-width:none}</style>"
-        '<div style="height:100%;overflow:auto;background:#f4f4f4;'
-        'padding:12px;box-sizing:border-box;">' + "".join(imagens) + "</div>"
+        _VIEWER_HEAD
+        + '<div id="wrap"><div id="pages">'
+        + "".join(imagens)
+        + "</div></div>"
+        + _VIEWER_ZOOM
+        + _VIEWER_JS
     )
     components_html(pagina, height=820, scrolling=False)
 
