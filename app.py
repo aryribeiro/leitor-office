@@ -577,29 +577,38 @@ def documento_em_pdf(file_bytes: bytes, filename: str) -> bytes | None:
 
 
 def render_pdf(pdf_bytes: bytes):
-    """Mostra o PDF no navegador (PDF.js) no TAMANHO NATURAL (em pixels), não
-    encolhido à largura. Assim, quando a página é mais larga que a área — caso
-    da planilha em paisagem — o visualizador oferece SCROLL horizontal (o
-    `streamlit-pdf-viewer` rola na horizontal quando o `width` em px passa da
-    tela; com "100%" ele sempre encolhe e nunca rola). O zoom nativo do próprio
-    visualizador (Ajustar, +/−, presets) continua disponível."""
+    """Renderiza cada página como imagem (as fontes do servidor estão corretas,
+    então sai fiel) e as coloca num contêiner com `overflow:auto`. O scroll
+    horizontal e vertical é GARANTIDO por CSS puro — não depende do componente
+    de PDF, que não rolava na horizontal dentro do iframe embutido. Para
+    planilha em paisagem, dá para rolar até a última coluna."""
+    import base64
     import fitz  # PyMuPDF
-    from streamlit_pdf_viewer import pdf_viewer
+    from streamlit.components.v1 import html as components_html
 
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     try:
-        largura_pt = max((page.rect.width for page in doc), default=595.0)
+        imagens = []
+        for page in doc:
+            pix = page.get_pixmap(dpi=140)  # legível; imagem no tamanho natural
+            b64 = base64.b64encode(pix.tobytes("png")).decode("ascii")
+            imagens.append(
+                '<img alt="" src="data:image/png;base64,' + b64 + '" '
+                'style="display:block;margin:0 auto 14px auto;'
+                'box-shadow:0 1px 8px rgba(0,0,0,0.2);"/>'
+            )
     finally:
         doc.close()
-    largura_px = int(largura_pt * 2)  # ~144 DPI: tamanho legível
 
-    pdf_viewer(
-        input=pdf_bytes,
-        width=largura_px,
-        render_text=True,
-        resolution_boost=2,
-        key="visualizador",
+    # `max-width:none` nas imagens: elas ficam no tamanho real; quando a página
+    # é mais larga que a área, o `overflow:auto` do contêiner rola na horizontal.
+    pagina = (
+        "<style>html,body{margin:0;height:100%}"
+        "img{max-width:none}</style>"
+        '<div style="height:100%;overflow:auto;background:#f4f4f4;'
+        'padding:12px;box-sizing:border-box;">' + "".join(imagens) + "</div>"
     )
+    components_html(pagina, height=820, scrolling=False)
 
 
 # ---------------------------------------------------------------------------
