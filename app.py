@@ -553,6 +553,12 @@ def _pdf_bytes_sem_paginas_vazias(pdf_path: str) -> bytes:
             keep = [0]  # nunca deixar zero páginas
         if len(keep) < doc.page_count:
             doc.select(keep)  # mantém só as não-vazias (API inequívoca)
+        # Abre SEM o painel lateral de páginas (o leigo não sabe fechá-lo e ele
+        # cobre o documento). É instrução do próprio PDF → vale em qualquer visor.
+        try:
+            doc.xref_set_key(doc.pdf_catalog(), "PageMode", "/UseNone")
+        except Exception:
+            pass
         return doc.tobytes()
     finally:
         doc.close()
@@ -595,7 +601,8 @@ def render_pdf(pdf_bytes: bytes):
         "var s=atob(b),n=s.length,a=new Uint8Array(n);"
         "for(var i=0;i<n;i++){a[i]=s.charCodeAt(i);}"
         'var u=URL.createObjectURL(new Blob([a],{type:"application/pdf"}));'
-        'document.getElementById("doc").src=u;'
+        # navpanes=0 (Chrome/Edge) e pagemode=none (pdf.js/Firefox): sem sidebar.
+        'document.getElementById("doc").src=u+"#navpanes=0&pagemode=none";'
         "</script>"
     )
     components_html(visor, height=820, scrolling=False)
