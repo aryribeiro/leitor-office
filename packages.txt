@@ -1,0 +1,6 @@
+libreoffice
+libreoffice-writer
+libreoffice-calc
+libreoffice-impress
+libreoffice-draw
+fontconfig
