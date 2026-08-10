@@ -2,7 +2,7 @@
 
 ✅ **Status:** PRONTO PARA USO
 
-Aplicação web em Python/Streamlit que **abre e exibe** qualquer documento que o LibreOffice conhece — Word, Excel, PowerPoint, OpenDocument (incl. desenhos .odg), e mais — direto no navegador, com **fidelidade total** (é o próprio LibreOffice quem renderiza). Feito para ser embutido no AtlasDocs como visualizador de Office.
+Aplicação web em Python/Streamlit que **abre e exibe** qualquer documento que o LibreOffice conhece — Word, Excel, PowerPoint, OpenDocument (incl. desenhos .odg), e mais — direto no navegador, com **fidelidade total** (é o próprio LibreOffice quem renderiza).
 
 ## 🎯 Funcionalidades
 
@@ -10,22 +10,7 @@ Aplicação web em Python/Streamlit que **abre e exibe** qualquer documento que 
 - ✅ Fidelidade real: converte com LibreOffice → PDF → exibe página a página
 - ✅ Suporte amplo: Word, Excel, PowerPoint, OpenDocument, Draw/diagramas, RTF, CSV e mais (tudo que o LibreOffice importa); PDF entra como passe-livre
 - ✅ Saneamento inteligente antes de renderizar (fontes PostScript normalizadas; planilha em paisagem, colunas ajustadas ao conteúdo para não cortar datas/títulos)
-- ✅ Fontes reais embutidas (Aptos, Calibri etc.) para bater com o Office
 - ✅ Processamento seguro (arquivos em pasta temporária, nada é armazenado)
-
-## 🧪 Status dos Testes
-
-| Teste | Status | Data |
-|-------|--------|------|
-| Infraestrutura | ✅ PASSOU | 20/07/2026 |
-| Conversão DOCX→PDF | ✅ PASSOU | 20/07/2026 |
-| Interface Web | ✅ PASSOU | 20/07/2026 |
-| LibreOffice 26.2.4.2 | ✅ FUNCIONANDO | 20/07/2026 |
-| Todas dependências | ✅ INSTALADAS | 20/07/2026 |
-
-**Resultado:** 🏆 100% dos testes aprovados!
-
-Para detalhes completos, veja: [RESULTADO_TESTES.md](RESULTADO_TESTES.md)
 
 ## 🚀 Como usar localmente
 
@@ -142,17 +127,6 @@ A aplicação utiliza o LibreOffice em modo headless com configurações otimiza
 ## 📄 Licença
 
 Este projeto é open source e está disponível sob a licença MIT.
-
-## 👥 Contribuindo
-
-Contribuições são bem-vindas! Sinta-se à vontade para:
-- Reportar bugs
-- Sugerir novas funcionalidades
-- Enviar pull requests
-
-## 📞 Suporte
-
-Se encontrar problemas ou tiver dúvidas, abra uma issue no repositório.
 
 ---
 

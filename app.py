@@ -54,7 +54,7 @@ st.markdown("""
     .block-container {
         padding-top: 0.5rem !important;
         padding-bottom: 0.5rem !important;
-        max-width: 60rem !important;
+        max-width: 50rem !important;
     }
     header {display: none !important;}
     footer {display: none !important;}
@@ -176,7 +176,21 @@ def _cell_display_len(cell) -> int:
     return len(str(value))
 
 
-def _autofit_columns(ws):
+def _used_bounds(ws):
+    """Última linha/coluna com conteúdo REAL (ignora o range vazio inflado,
+    tipo A1:Z1000 numa planilha que só tem dados até R707)."""
+    max_row = max_col = 0
+    for row in ws.iter_rows():
+        for cell in row:
+            if cell.value not in (None, ""):
+                if cell.row > max_row:
+                    max_row = cell.row
+                if cell.column > max_col:
+                    max_col = cell.column
+    return max_row, max_col
+
+
+def _autofit_columns(ws, max_row: int, max_col: int):
     """Alarga cada coluna para caber o conteúdo, ignorando células mescladas."""
     from openpyxl.utils import get_column_letter
 
@@ -186,9 +200,9 @@ def _autofit_columns(ws):
             for cell in row:
                 merged.add(cell.coordinate)
 
-    for c in range(1, ws.max_column + 1):
+    for c in range(1, max_col + 1):
         widest = 0
-        for r in range(1, ws.max_row + 1):
+        for r in range(1, max_row + 1):
             cell = ws.cell(row=r, column=c)
             if cell.coordinate in merged:
                 continue
@@ -231,51 +245,56 @@ def _fit_merged_titles(ws):
 
 def sanitize_xlsx_page_setup(input_xlsx_path: str, output_xlsx_path: str):
     """
-    Ajusta a orientação da planilha para Paisagem (Horizontal), ajusta a largura 
-    para 1 página, corrige a altura das linhas para o tamanho da fonte (evitando corte do título)
-    e define margens de segurança.
+    Prepara a planilha para virar um PDF legível:
+    - RECORTA para a faixa de dados real (evita imprimir mil linhas/colunas
+      vazias que geram dezenas de páginas em branco e encolhem tudo);
+    - Paisagem/A4 ajustado à largura de 1 página;
+    - Colunas ao conteúdo (datas não viram "###"), títulos mesclados inteiros,
+      altura de linha para fontes grandes; margens confortáveis.
     """
+    from openpyxl.utils import get_column_letter
+
     try:
         wb = openpyxl.load_workbook(input_xlsx_path)
         for ws in wb.worksheets:
-            # 1. Configurações de Orientação e Papel (Paisagem / A4)
+            max_row, max_col = _used_bounds(ws)
+            if max_row == 0 or max_col == 0:
+                continue  # aba vazia — deixa como está
+
+            # 1. Área de impressão = só os dados reais (o pulo do gato).
+            ws.print_area = f"A1:{get_column_letter(max_col)}{max_row}"
+
+            # 2. Paisagem / A4, ajustado à largura de 1 página.
             ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
             ws.page_setup.paperSize = ws.PAPERSIZE_A4
-            
-            # 2. Ativa o ajuste de página para caber na largura de 1 página
             ws.sheet_properties.pageSetUpPr.fitToPage = True
             ws.page_setup.fitToWidth = 1
-            ws.page_setup.fitToHeight = 0  # 0 permite que as linhas fluam livremente em várias páginas
-            
-            # 3. Define margens superiores e de cabeçalho confortáveis
-            ws.page_margins.top = 0.75
+            ws.page_setup.fitToHeight = 0  # linhas fluem por várias páginas
+
+            # 3. Margens confortáveis.
+            ws.page_margins.top = 0.5
             ws.page_margins.bottom = 0.5
             ws.page_margins.left = 0.4
             ws.page_margins.right = 0.4
             ws.page_margins.header = 0.3
             ws.page_margins.footer = 0.3
 
-            # 4. Ajusta dinamicamente a altura de cada linha para garantir que fontes grandes (como 16pt no título)
-            # não fiquem presas em alturas customizadas pequenas (como 14.25pt)
-            for r in range(1, ws.max_row + 1):
+            # 4. Altura de linha para fontes grandes (título não cortado no topo).
+            for r in range(1, max_row + 1):
                 max_font_size = 0
-                for c in range(1, ws.max_column + 1):
+                for c in range(1, max_col + 1):
                     cell = ws.cell(row=r, column=c)
                     if cell.value is not None and cell.font and cell.font.size:
                         if cell.font.size > max_font_size:
                             max_font_size = cell.font.size
-
                 if max_font_size > 0:
-                    needed_height = max_font_size * 1.35 + 5  # Dá uma folga de segurança para o topo das letras
+                    needed_height = max_font_size * 1.35 + 5
                     current_height = ws.row_dimensions[r].height or 15
                     if current_height < needed_height:
                         ws.row_dimensions[r].height = round(needed_height, 2)
 
-            # 5. Ajusta a largura de cada coluna ao conteúdo, para nada aparecer
-            # cortado (datas viram "###" e títulos somem quando a coluna é estreita).
-            # Células MESCLADAS são puladas: senão o título mesclado inflaria a 1ª coluna.
-            _autofit_columns(ws)
-            # 6. Garante que títulos mesclados largos caibam (alarga as colunas sob eles).
+            # 5. Largura das colunas ao conteúdo (datas/títulos inteiros).
+            _autofit_columns(ws, max_row, max_col)
             _fit_merged_titles(ws)
 
         wb.save(output_xlsx_path)
@@ -503,61 +522,75 @@ def convert_to_pdf(input_file, output_dir):
                 pass
 
 # ---------------------------------------------------------------------------
-# FORMATOS ACEITOS (tudo que o LibreOffice abre) + RENDERIZAÇÃO DE PÁGINAS
+# EXIBIÇÃO DO PDF NO NAVEGADOR
 # ---------------------------------------------------------------------------
-# Extensões que o LibreOffice (Writer/Calc/Impress/Draw) importa. PDF entra
-# como passe-livre (já é PDF, não precisa converter).
-ACCEPTED_FORMATS = [
-    # Texto (Writer)
-    "doc", "docx", "docm", "dot", "dotx", "odt", "fodt", "ott", "rtf", "txt",
-    "wpd", "wps", "sxw", "stw", "uot", "hwp", "lwp", "abw",
-    # Planilha (Calc)
-    "xls", "xlsx", "xlsm", "xlsb", "xlt", "xltx", "ods", "fods", "ots",
-    "csv", "tsv", "dif", "slk", "dbf", "gnumeric", "sxc", "uos",
-    # Apresentação (Impress)
-    "ppt", "pptx", "pptm", "pps", "ppsx", "pot", "potx", "odp", "fodp",
-    "otp", "sxi",
-    # Desenho / Diagrama (Draw)
-    "odg", "fodg", "otg", "svg", "svgz", "vsd", "vsdx", "vdx", "wmf", "emf",
-    "cdr", "pub", "sda", "sdd",
-    # Já é PDF
-    "pdf",
-]
-
-MAX_RENDER_PAGES = 300
-RENDER_DPI = 132
+def _is_blank_page(page) -> bool:
+    """Página é 'em branco' só se não tem NADA: sem texto, imagem ou traço.
+    Conservador de propósito — uma página com rodapé/número não é pulada."""
+    if page.get_text("text").strip():
+        return False
+    if page.get_images():
+        return False
+    try:
+        if page.get_drawings():
+            return False
+    except Exception:
+        pass
+    return True
 
 
-def render_pdf_pages(pdf_path: str):
-    """Renderiza cada página do PDF como imagem e exibe (funciona no celular)."""
+def _pdf_bytes_sem_paginas_vazias(pdf_path: str) -> bytes:
+    """Devolve os bytes do PDF sem páginas totalmente vazias (ex.: parágrafo
+    final que o Office empurra para uma 2ª folha). Usa PyMuPDF só para APAGAR
+    páginas — NÃO rasteriza (o desenho fica com o navegador, que respeita as
+    fontes). Mantém pelo menos uma página."""
     import fitz  # PyMuPDF
 
     doc = fitz.open(pdf_path)
     try:
-        total = doc.page_count
-        if total == 0:
-            st.warning("O documento não tem páginas para exibir.")
-            return
-        limit = min(total, MAX_RENDER_PAGES)
-        for index in range(limit):
-            pix = doc.load_page(index).get_pixmap(dpi=RENDER_DPI)
-            st.image(pix.tobytes("png"), use_container_width=True)
-        if total > limit:
-            st.info(f"Mostrando as primeiras {limit} de {total} páginas.")
+        keep = [i for i in range(doc.page_count) if not _is_blank_page(doc[i])]
+        if not keep:
+            keep = [0]  # nunca deixar zero páginas
+        if len(keep) < doc.page_count:
+            doc.select(keep)  # mantém só as não-vazias (API inequívoca)
+        return doc.tobytes()
     finally:
         doc.close()
+
+
+def render_pdf(pdf_path: str):
+    """Mostra o PDF DIRETO no navegador (PDF.js), que desenha as fontes fiel —
+    igual ao PDF que o LibreOffice gera. Nada de rasterizar no servidor."""
+    from streamlit_pdf_viewer import pdf_viewer
+
+    pdf_viewer(
+        input=_pdf_bytes_sem_paginas_vazias(pdf_path),
+        width="100%",
+        render_text=True,
+    )
 
 
 # ---------------------------------------------------------------------------
 # MAIN INTERFACE — LEITOR
 # ---------------------------------------------------------------------------
 def main():
-    uploaded_file = st.file_uploader(
-        "Arraste e solte seu arquivo aqui",
-        type=ACCEPTED_FORMATS,
-        help="Abre Word, Excel, PowerPoint, OpenDocument, desenhos e mais. Máximo: 200MB",
-        label_visibility="collapsed",
-    )
+    # `type=None` (padrão do st.file_uploader) aceita TUDO e — de propósito —
+    # o Streamlit NÃO mostra a lista gigante de extensões (ela só aparece quando
+    # `type` é informado). A caixa fica compacta dentro de uma coluna central.
+    _, middle, _ = st.columns([1, 2, 1])
+    with middle:
+        uploaded_file = st.file_uploader(
+            "Arraste e solte seu arquivo aqui",
+            type=None,
+            label_visibility="collapsed",
+        )
+        if uploaded_file is None:
+            st.markdown(
+                "<p style='text-align:center;color:#888;font-size:0.85rem;margin-top:0.4rem'>"
+                "Word, Excel, PowerPoint, PDF e mais — abre direto no navegador."
+                "</p>",
+                unsafe_allow_html=True,
+            )
 
     if uploaded_file is None:
         return
@@ -581,7 +614,7 @@ def main():
                 if pdf_path is None:
                     return
 
-            render_pdf_pages(pdf_path)
+            render_pdf(pdf_path)
 
 
 if __name__ == "__main__":
