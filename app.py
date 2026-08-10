@@ -558,15 +558,55 @@ def _pdf_bytes_sem_paginas_vazias(pdf_path: str) -> bytes:
         doc.close()
 
 
-def render_pdf(pdf_path: str):
-    """Mostra o PDF DIRETO no navegador (PDF.js), que desenha as fontes fiel —
-    igual ao PDF que o LibreOffice gera. Nada de rasterizar no servidor."""
+@st.cache_data(show_spinner=False)
+def documento_em_pdf(file_bytes: bytes, filename: str) -> bytes | None:
+    """Converte o arquivo em bytes de PDF (limpo de páginas vazias), UMA vez por
+    arquivo. Cacheado pelos bytes+nome: mudar o zoom NÃO reconverte (senão o
+    LibreOffice rodaria de novo a cada clique)."""
+    ext = Path(filename).suffix.lower()
+    with tempfile.TemporaryDirectory() as temp_dir:
+        input_path = Path(temp_dir) / filename
+        input_path.write_bytes(file_bytes)
+        if ext == ".pdf":
+            pdf_path = str(input_path)
+        else:
+            pdf_path = convert_to_pdf(str(input_path), temp_dir)
+            if pdf_path is None:
+                return None
+        return _pdf_bytes_sem_paginas_vazias(pdf_path)
+
+
+# "Ajustar" cabe na largura (ótimo p/ leitura). Ampliar deixa a página maior que
+# a área — e aí o próprio visualizador oferece SCROLL horizontal (essencial para
+# planilha em paisagem, onde parte fica fora da tela).
+ZOOM_LEVELS = {
+    "Ajustar": "auto",
+    "100%": 1.0,
+    "125%": 1.25,
+    "150%": 1.5,
+    "200%": 2.0,
+    "300%": 3.0,
+}
+
+
+def render_pdf(pdf_bytes: bytes):
+    """Mostra o PDF DIRETO no navegador (PDF.js), com controle de zoom. Ao
+    ampliar, o visualizador rola na horizontal para alcançar toda a planilha."""
     from streamlit_pdf_viewer import pdf_viewer
 
+    escolha = st.radio(
+        "Zoom",
+        options=list(ZOOM_LEVELS.keys()),
+        index=0,
+        horizontal=True,
+        label_visibility="collapsed",
+    )
     pdf_viewer(
-        input=_pdf_bytes_sem_paginas_vazias(pdf_path),
-        width="100%",
+        input=pdf_bytes,
+        zoom_level=ZOOM_LEVELS[escolha],
         render_text=True,
+        resolution_boost=2,
+        key="visualizador",
     )
 
 
@@ -599,22 +639,15 @@ def main():
         st.error("❌ Arquivo muito grande! Máximo: 200MB")
         st.stop()
 
-    ext = Path(uploaded_file.name).suffix.lower()
-
     with st.spinner("Abrindo documento..."):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            input_path = Path(temp_dir) / uploaded_file.name
-            input_path.write_bytes(uploaded_file.getbuffer())
+        # Cacheado por arquivo: só converte na 1ª vez; mudar o zoom reaproveita.
+        pdf_bytes = documento_em_pdf(uploaded_file.getvalue(), uploaded_file.name)
 
-            if ext == ".pdf":
-                # Já é PDF: exibe direto, sem passar pelo LibreOffice.
-                pdf_path = str(input_path)
-            else:
-                pdf_path = convert_to_pdf(str(input_path), temp_dir)
-                if pdf_path is None:
-                    return
+    if pdf_bytes is None:
+        st.error("❌ Não foi possível abrir este arquivo.")
+        return
 
-            render_pdf(pdf_path)
+    render_pdf(pdf_bytes)
 
 
 if __name__ == "__main__":
